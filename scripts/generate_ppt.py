@@ -22,6 +22,7 @@ from scripts.update_slides import (
     build_slide12,
     insert_pptx_verbatim,
     insert_sermon_slides,
+    normalize_ref,
     pack,
     split_by_language,
     unpack,
@@ -148,7 +149,7 @@ def main():
     date_str = data.get("날짜", "")
     prayer = data.get("대표기도", "")
     sermon_title = data.get("설교제목", "")
-    scripture_ref = data.get("성경본문", "")
+    scripture_ref = normalize_ref(data.get("성경본문", ""))
 
     if not date_str or not sermon_title:
         sys.exit("입력 파일에 날짜 또는 설교제목이 없습니다.")

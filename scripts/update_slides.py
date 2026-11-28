@@ -98,6 +98,24 @@ def split_by_language(text: str):
 # --- 성경 본문 파싱 -----------------------------------------------------------
 
 
+_CHAPTER_VERSE_RE = re.compile(
+    r"(\d+)\s*장\s*(\d+)(?:\s*([-–~])\s*(\d+))?\s*절"
+)
+
+
+def normalize_ref(text: str) -> str:
+    """'마가복음 1장 35절' / '1장 35-37절' 표기를 '1:35' / '1:35-37'로 통일.
+    절이 없는 '사사기 17-21장' 같은 표기는 그대로 둔다."""
+
+    def repl(m):
+        out = f"{m.group(1)}:{m.group(2)}"
+        if m.group(4):
+            out += f"-{m.group(4)}"
+        return out
+
+    return _CHAPTER_VERSE_RE.sub(repl, text)
+
+
 def _default_book_name(lines, body_start):
     """헤더의 '성경본문 : 책 장:절...' 줄에서 기본 책 이름을 추출."""
     for line in lines[:body_start]:
@@ -234,8 +252,10 @@ def parse_scripture_blocks(input_path: Path):
                 current_ref = None
                 current_body_lines = []
             continue
-        if ref_pattern.match(stripped) and not current_body_lines:
-            current_ref = stripped
+        # 약칭 줄은 '1장 35절' 표기와 끝의 쉼표를 정리한 뒤 판별한다.
+        ref_candidate = normalize_ref(stripped).rstrip(" ,")
+        if ref_pattern.match(ref_candidate) and not current_body_lines:
+            current_ref = ref_candidate
         elif current_ref:
             current_body_lines.append(stripped)
 

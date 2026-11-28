@@ -77,6 +77,23 @@ function normalizeDashes(s: string): string {
   return s.replace(/[‐-―−]/g, "-");
 }
 
+/**
+ * "마가복음 1장 35절" / "1장 35-37절" 표기를 "1:35" / "1:35-37"로 통일.
+ * PPT 생성 스크립트가 "책 장:절" 형식의 약칭만 본문 블록 제목으로 인식한다.
+ * 절이 없는 "사사기 17-21장" 같은 표기는 그대로 둔다.
+ */
+function normalizeChapterVerse(s: string): string {
+  return s.replace(
+    /(\d+)\s*장\s*(\d+)(?:\s*[-–~]\s*(\d+))?\s*절/g,
+    (_m, ch, v1, v2) => (v2 ? `${ch}:${v1}-${v2}` : `${ch}:${v1}`)
+  );
+}
+
+/** 약칭 비교용 정규화 (대시 + 장/절 표기) */
+function normalizeRef(s: string): string {
+  return normalizeChapterVerse(normalizeDashes(s));
+}
+
 export function parseBulletin(
   text: string,
   today: Date
@@ -150,38 +167,40 @@ export function parseBulletin(
   // 약칭 구분자는 주보에 따라 콤마(,) · 파이프(|) · 슬래시(/)가 쓰인다.
   const refs = scriptureRef
     .split(/[,|/]/)
-    .map((r) => r.trim())
+    .map((r) => normalizeChapterVerse(r.trim()))
     .filter(Boolean);
 
   const sections: string[] = [];
   for (let r = 0; r < refs.length; r++) {
-    const ref = normalizeDashes(refs[r]);
-    let start = -1;
-    for (let i = scriptureRefLineIdx + 1; i < lines.length; i++) {
-      if (normalizeDashes(lines[i]).startsWith(ref)) {
-        start = i;
+    const ref = normalizeRef(refs[r]);
+    // 설교 요약 문장이 약칭으로 시작하는 경우("베드로전서 3장 15절은 ...")가
+    // 있으므로, 약칭으로 시작하는 줄들 중 실제로 절 본문이 뒤따르는 첫 지점을 쓴다.
+    let body: string[] = [];
+    for (let start = scriptureRefLineIdx + 1; start < lines.length; start++) {
+      if (!normalizeRef(lines[start]).startsWith(ref)) continue;
+
+      const found: string[] = [];
+      for (let i = start + 1; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue;
+        // 다음 약칭 시작 / 새 섹션(<...>, ★, [...]) 도달 시 종료
+        if (
+          refs.some(
+            (other, oi) =>
+              oi !== r && normalizeRef(line).startsWith(normalizeRef(other))
+          )
+        )
+          break;
+        if (/^[<★]/.test(line)) break;
+        if (/^\[/.test(line) && !/^\[\d/.test(line)) break;
+        // 절 번호로 시작하지 않는 라인이 나오면 본문 종료로 간주
+        if (!/^\d+[.\s]/.test(line)) break;
+        found.push(normalizeVerseLine(line));
+      }
+      if (found.length) {
+        body = found;
         break;
       }
-    }
-    if (start === -1) continue;
-
-    const body: string[] = [];
-    for (let i = start + 1; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line) continue;
-      // 다음 약칭 시작 / 새 섹션(<...>, ★, [...]) 도달 시 종료
-      if (
-        refs.some(
-          (other, oi) =>
-            oi !== r && normalizeDashes(line).startsWith(normalizeDashes(other))
-        )
-      )
-        break;
-      if (/^[<★]/.test(line)) break;
-      if (/^\[/.test(line) && !/^\[\d/.test(line)) break;
-      // 절 번호로 시작하지 않는 라인이 나오면 본문 종료로 간주
-      if (!/^\d+[.\s]/.test(line)) break;
-      body.push(normalizeVerseLine(line));
     }
     if (body.length) {
       sections.push([ref, ...body].join("\n"));
